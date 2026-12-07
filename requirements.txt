@@ -1,0 +1,9 @@
+# Tested with Python 3.11, 3.12 and 3.13: the oldest versions below and the newest available.
+numpy>=2.0,<3
+scipy>=1.13,<2      # k-means and the HiGHS integer-programming solver (exact optimum)
+pandas>=2.2.2,<4
+matplotlib>=3.9,<4
+plotly>=5.24,<8     # interactive charts and the map in the dashboard
+streamlit>=1.49,<2  # the web dashboard
+pytest>=7.0
+# optional: pyvrp==0.11.3   (only for extras/pyvrp_crosscheck.py)

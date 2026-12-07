@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cold-Chain Route Planner</title>
+<meta name="claude:search" content="Interactive cold-chain delivery planner for dark stores: set stores, traffic, gel-pack hold time, speed and costs, and see optimised van routes animated on a map with cost, spoilage and a trip sheet. Includes research findings, what-if charts and an explanation of the spoilage model. Resembles a logistics dispatch console or route optimisation dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE work: a dispatch console for a cold-chain planner, shown to faculty and recruiters
+   IDEA the cold-room dispatch board: a live route map with a clock and the gel-pack countdown
+   PICTURE the 50 km city map with routes and vans moving along them, time ruler beneath
+   COLOUR ice ground, deep ink, thermometer red for spoilage, one route colour per warehouse
+   TYPE Space Grotesk for titles and figures, Inter for text
+   LAYOUT laptop: map left, live figures and controls right; phone: title, map, figures, controls */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06202b);--panel:light-dark(#ffffff,#0b2a37);--ink:light-dark(#06222e,#e3f3f9);--soft:light-dark(#4a6572,#9dbac6);--line:light-dark(#b9dbe7,#1d4757);--hot:#ff4b3e;--cold:light-dark(#0d6fb8,#56b4f0);--ok:light-dark(#0f8a5f,#4fd1a1);--grid:light-dark(#cfe7ef,#123848)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.fig-num{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h2{font-size:clamp(26px,3.2vw,38px);text-wrap:balance}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.soft{color:var(--soft)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:relative;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:20px;padding:10px max(5vw,16px);flex-wrap:wrap}
+.brand{font:700 18px "Space Grotesk",sans-serif;display:flex;align-items:center;gap:8px}
+.brand svg{width:22px;height:22px}
+.nav{display:flex;gap:16px;overflow-x:auto;margin-left:auto}
+.nav a{color:var(--ink);text-decoration:none;font-size:14px;white-space:nowrap;padding:6px 0;border-bottom:2px solid transparent}
+.nav a:hover{border-color:var(--cold)}
+@media(min-width:901px){.top{position:sticky;top:0}}
+</style>
+<header class="top"><div class="wrap">
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="13" height="10" rx="2" fill="var(--cold)"/><path d="M15 10h4l3 3v4h-7z" fill="var(--ink)"/><circle cx="7" cy="18" r="2" fill="var(--ink)"/><circle cx="18" cy="18" r="2" fill="var(--ink)"/></svg>Cold-Chain Route Planner</div>
+  <nav class="nav"><a href="#planner">Planner</a><a href="#findings">Findings</a><a href="#whatif">What-if</a><a href="#how">How it works</a><a href="#team">Team</a></nav>
+</div></header>
+
+<style>
+.sim{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:22px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.mapcard{padding:12px}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#map{aspect-ratio:1/1;min-height:0}
+#map svg text{font-size:12px;paint-order:stroke;stroke:var(--panel);stroke-width:4px;fill:var(--ink)}
+.ruler{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin-top:10px}
+.play{width:44px;height:44px;border-radius:50%;border:0;background:var(--cold);color:#fff;font-size:16px;cursor:pointer}
+.play:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#ruler{height:54px}
+.clock{font:700 22px "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.side{display:grid;gap:16px}
+.kpi{padding:18px}
+.kpi .big{font:700 clamp(40px,5vw,56px)/1 "Space Grotesk",sans-serif;white-space:nowrap}
+.kgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin-top:14px}
+.kgrid b{display:block;font:700 20px "Space Grotesk",sans-serif;white-space:nowrap}
+.kgrid span{font-size:13px;color:var(--soft)}
+.status{margin-top:12px;font-size:14px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.status.bad{background:color-mix(in srgb,var(--hot) 16%,transparent)}
+.ctrl{padding:16px;display:grid;gap:14px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:9px 13px;font:500 14px Inter,sans-serif;cursor:pointer;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.row label{font-size:14px}.row output{font:600 14px Inter;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row input{grid-column:1/-1;width:100%;accent-color:var(--cold);height:28px}
+.twocol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:10px;padding:10px 14px;font:600 14px Inter;cursor:pointer;min-height:44px}
+.btn.main{background:var(--ink);color:var(--bg)}
+.lead{font-size:17px;max-width:62ch;margin:8px 0 18px}
+.note{font-size:13px;color:var(--soft);margin-top:8px}
+@media(max-width:900px){.sim{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.kgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.twocol{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="planner"><div class="wrap">
+  <h1 style="font-size:clamp(32px,4.4vw,50px)">Plan cold-chain deliveries that arrive cold</h1>
+  <p class="lead soft">Vans leave three warehouses with frozen, dairy, fruit and vegetable stock for dark stores. Gel packs keep cold goods safe for a limited time, so the cheapest plan balances distance against spoilage. Change the city, traffic or gel packs and the routes re-plan instantly.</p>
+  <div class="sim">
+    <div class="card mapcard">
+      <div class="fig" id="map" role="img" aria-label="Map of warehouses, dark stores and van routes"></div>
+      <div class="ruler">
+        <button class="play" id="play" aria-label="Play the day">&#9654;</button>
+        <div class="fig" id="ruler" style="min-height:54px"></div>
+        <div class="clock" id="clock">0:00 h</div>
+      </div>
+      <p class="note" id="mapnote">Grid of 50 &times; 50 km. Squares are warehouses, circles are dark stores; a red ring marks a store whose frozen goods arrive after the gel-pack safe time.</p>
+    </div>
+    <div class="side">
+      <div class="card kpi" aria-live="polite">
+        <div class="soft small" id="kpiLabel">Total cost of this delivery wave</div>
+        <div class="big" id="kTotal">Rs 0</div>
+        <div class="kgrid">
+          <div><b id="kKm">0 km</b><span>driven</span></div>
+          <div><b id="kSpoil">Rs 0</b><span>spoilage</span></div>
+          <div><b id="kTrips">0</b><span>van trips</span></div>
+          <div><b id="kKg">0 kg</b><span>goods lost</span></div>
+          <div><b id="kLate">0</b><span>stores with late frozen</span></div>
+          <div><b id="kYear">Rs 0</b><span>per year (1 wave a day)</span></div>
+        </div>
+        <div class="status" id="status"></div>
+      </div>
+      <div class="card ctrl">
+        <div><div class="small soft" style="margin-bottom:6px">City</div>
+          <div class="seg" id="scen"><button data-v="random" aria-pressed="true">Random city</button><button data-v="test351" aria-pressed="false">Report instance #351</button><button data-v="mumbai" aria-pressed="false">Mumbai demo</button></div></div>
+        <div><div class="small soft" style="margin-bottom:6px">Planner</div>
+          <div class="seg" id="planner-seg"><button data-v="aware" aria-pressed="true">Spoilage-aware</button><button data-v="distance" aria-pressed="false">Distance only</button><button data-v="nn" aria-pressed="false">Nearest neighbour</button><button data-v="one" aria-pressed="false">One store per trip</button><button data-v="opt" aria-pressed="false" title="Precomputed exact optimum; available for the two preset cities at default settings">True optimum</button></div></div>
+        <div class="twocol" id="randomOnly">
+          <div class="row"><label for="nStores">Dark stores</label><output id="oStores"></output><input id="nStores" type="range" min="10" max="80" step="5" value="50"></div>
+          <div class="row"><label for="nDepots">Warehouses</label><output id="oDepots"></output><input id="nDepots" type="range" min="1" max="5" step="1" value="3"></div>
+          <div class="row"><label for="seed">City seed</label><output id="oSeed"></output><input id="seed" type="range" min="1" max="999" step="1" value="42"></div>
+        </div>
+        <div class="twocol">
+          <div class="row"><label for="gel">Gel-pack hold time</label><output id="oGel"></output><input id="gel" type="range" min="0.5" max="2" step="0.1" value="1"></div>
+          <div class="row"><label for="jam">Jammed road links</label><output id="oJam"></output><input id="jam" type="range" min="0" max="0.6" step="0.05" value="0.2"></div>
+          <div class="row"><label for="speed">Speed without traffic</label><output id="oSpeed"></output><input id="speed" type="range" min="15" max="60" step="1" value="35"></div>
+          <div class="row"><label for="dead">Store deadline</label><output id="oDead"></output><input id="dead" type="range" min="2" max="5" step="0.1" value="3"></div>
+          <div class="row"><label for="rate">Transport cost</label><output id="oRate"></output><input id="rate" type="range" min="5" max="60" step="1" value="20"></div>
+        </div>
+        <p class="note" style="margin:0">True optimum: solved exactly in Python for the two preset cities at their default settings; transport cost can change freely. Vans must be back 1.6 h after the store deadline.</p>
+        <div class="btns"><button class="btn main" id="newCity">New random city</button><button class="btn" id="reset">Reset settings</button></div>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(8em,11em) minmax(0,1fr) auto;gap:12px;align-items:center}
+.bar .lab{font-size:14px}.bar .lab b{font-weight:600}
+.track{height:26px;border-radius:6px;background:var(--grid);overflow:hidden;display:flex}
+.track i{display:block;height:100%}
+.bar .val{font:600 14px Inter;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--soft);margin:6px 0 14px;flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;font-size:13px;color:var(--soft)}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td[data-l=From]>span{white-space:nowrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr) 7.5em}.bar .track{grid-column:1/-1;grid-row:2}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--soft);text-align:left}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div>
+    <h2 id="cmpTitle">Every planner on this city</h2>
+    <div class="legend"><span><i style="background:var(--soft)"></i>Transport</span><span><i style="background:var(--hot)"></i>Spoilage</span></div>
+    <div class="bars" id="cmp"></div>
+    <p class="note" id="cmpNote"></p>
+  </div>
+  <div>
+    <h2>Trip sheet for drivers</h2>
+    <p class="soft small" id="sheetNote" style="margin:6px 0 10px">Times are hours after dispatch.</p>
+    <div class="scroll" style="max-height:430px;overflow-y:auto"><table class="stack" id="sheet"></table></div>
+  </div>
+</div></section>
+
+<style>
+.dark{background:light-dark(#06222e,#031119);color:#e3f3f9}
+.dark .soft,.dark .note{color:#9dbac6}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px;margin:22px 0 28px}
+.figs div{border-top:2px solid #2a5566;padding-top:10px}
+.figs .fig-num{font-size:clamp(28px,3.4vw,40px);display:block;white-space:nowrap}
+.dark .track{background:#123848}
+</style>
+<section class="band dark" id="findings"><div class="wrap">
+  <h2 id="fTitle">The fine-tuned model sits 5.8% above the true optimum; ignoring spoilage costs Rs 8.8 lakh a year</h2>
+  <p class="lead soft" id="fLead"></p>
+  <div class="figs" id="fFigs"></div>
+  <div class="two">
+    <div>
+      <h3 style="font-size:20px;margin-bottom:12px">Mean cost per test instance (1,000 instances, x Rs 1,000)</h3>
+      <div class="bars" id="fBars"></div>
+      <p class="note">Optimum: this simulation (every trip of 1 to 3 stores listed, integer program picks the cheapest set). Other rows: published results of the project report on the same instances.</p>
+    </div>
+    <div>
+      <h3 style="font-size:20px;margin-bottom:12px">What the simulation adds</h3>
+      <ul id="fList" style="padding-left:20px;margin:0;display:grid;gap:10px"></ul>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.multi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.multi .card{padding:16px}
+.multi h3{font-size:18px}
+.multi .fig{min-height:230px;margin-top:8px}
+.multi svg text{font-size:12px;fill:var(--soft)}
+@media(max-width:700px){.multi{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="whatif"><div class="wrap">
+  <h2>Spoilage-aware plans hold their cost when conditions get worse</h2>
+  <p class="lead soft">Each chart solves the same 60 random cities exactly at every level. Blue: the spoilage-aware optimum. Dashed: the best plan for distance alone, charged for the spoilage it causes.</p>
+  <div class="multi" id="multi"></div>
+</div></section>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;position:relative;margin:24px 0 30px}
+.steps::before{content:"";position:absolute;left:8%;right:8%;top:22px;height:4px;background:var(--cold);border-radius:2px}
+.step{position:relative;padding:0 10px;text-align:center}
+.step .st{width:48px;height:48px;border-radius:50%;margin:0 auto 10px;background:var(--panel);border:4px solid var(--cold);display:grid;place-items:center;font:700 18px "Space Grotesk";position:relative}
+.step h3{font-size:17px;margin-bottom:6px}.step p{font-size:14px;margin:0;color:var(--soft)}
+.formula{font:500 14px/1.8 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+#curve{min-height:280px}
+#curve svg text{font-size:12px;fill:var(--soft)}
+@media(max-width:800px){.steps{grid-template-columns:minmax(0,1fr);gap:16px}.steps::before{left:22px;right:auto;top:8px;bottom:8px;width:4px;height:auto}.step{display:grid;grid-template-columns:48px minmax(0,1fr);gap:4px 14px;text-align:left;padding:0}.step .st{margin:0;grid-row:span 2}}
+</style>
+<section class="band" id="how" style="background:var(--panel)"><div class="wrap">
+  <h2>From a random city to a checked delivery plan in five steps</h2>
+  <div class="steps">
+    <div class="step"><div class="st">1</div><h3>Generate</h3><p>Stores spread over a 50 km city, warehouses at k-means centres, demand per category, traffic on every road link.</p></div>
+    <div class="step"><div class="st">2</div><h3>Simulate</h3><p>Vans move stop by stop; the clock follows traffic; loads and spoilage add up; masks hide any stop that breaks a rule.</p></div>
+    <div class="step"><div class="st">3</div><h3>Learn</h3><p>The pretrained RouteFinder model gets 17 new inputs through Efficient Adapter Layers and is fine-tuned for 10 epochs.</p></div>
+    <div class="step"><div class="st">4</div><h3>Benchmark</h3><p>PyVRP, the exact optimum and simple heuristics plan the same cities.</p></div>
+    <div class="step"><div class="st">5</div><h3>Validate</h3><p>One independent checker re-tests every rule and re-scores every plan before it counts.</p></div>
+  </div>
+  <div class="two">
+    <div>
+      <h3 style="font-size:20px;margin-bottom:10px">The spoilage penalty of a store</h3>
+      <div class="formula">P<sub>j</sub> = S &middot; &Sigma;<sub>c</sub> (m<sub>jc</sub>/Q<sub>c</sub>) &middot; r<sub>c</sub> &middot; w<sub>c</sub> &middot; [1 &minus; e<sup>&minus;&beta;<sub>c</sub>&middot;max(0, t &minus; T<sub>c</sub>)</sup>]</div>
+      <p class="soft" style="font-size:15px">No loss until the safe time T<sub>c</sub>, then the lost share climbs and levels off. Frozen goods have the shortest safe time (1.5 h) and the highest weight. S = 25.8 turns spoilage into distance units; at Rs 20/km that is Rs 40 per kg of goods.</p>
+      <div class="row" style="margin-top:10px"><label for="tCurve">Average store served after</label><output id="oCurve"></output><input id="tCurve" type="range" min="0" max="4" step="0.05" value="3"></div>
+      <p id="curveRead" style="font-size:15px"></p>
+    </div>
+    <div class="fig" id="curve" role="img" aria-label="Value lost per category against hours after dispatch"></div>
+  </div>
+</div></section>
+
+<style>
+footer{border-top:1px solid var(--line)}
+.team{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:10px 24px;margin:14px 0 18px;padding:0;list-style:none}
+.team li{font-size:15px}.team span{display:block;font-size:13px;color:var(--soft)}
+footer a{color:var(--cold)}
+</style>
+<footer class="band" id="team"><div class="wrap">
+  <h2 style="font-size:28px">Team</h2>
+  <ul class="team">
+    <li>Akshay Yogesh Athawale<span>B.Tech Production Engineering</span></li>
+    <li>Ayan Dalvi<span>B.Tech Production Engineering</span></li>
+    <li>Kaustubha Gawas<span>B.Tech Production Engineering</span></li>
+    <li>Kadambari Khairnar<span>B.Tech Production Engineering</span></li>
+    <li>Shubhangi Jamadade<span>B.Tech Production Engineering</span></li>
+    <li>Dr. Vishwadeep C. Handikherkar<span>Project guide, Department of Production Engineering</span></li>
+  </ul>
+  <p class="small soft">B.Tech Production Engineering project R5PE4801P, Veermata Jijabai Technological Institute, Mumbai, 2026&ndash;27. Code: <a href="https://github.com/Kaustubhagawas47/routefinder-cold-chain">github.com/Kaustubhagawas47/routefinder-cold-chain</a>. The Mumbai demo uses hypothetical stores at approximate neighbourhood positions; legs are straight lines, not roads. Money figures assume Rs 20 per km.</p>
+</div></footer>
+
+<script src="sim.js"></script>
+<script src="data.js"></script>
+<script>
+{
+const CC = window.ColdChain, DATA = window.CC_DATA || {presets:{}, findings:null};
+const $ = id => document.getElementById(id);
+const DEPOT = ['#1d5fd6', '#0f9d8a', '#e08a00', '#8b5cf6', '#d6336c'];
+const CATC = ['#2b7bd6', '#1aa179', '#d99a00', '#e8452c'];
+const S = {scen: 'random', planner: 'aware', seed: 42, stores: 50, depots: 3, gel: 1, jam: 0.2, speed: 35, dead: 3, rate: 20};
+const DEFAULTS = Object.assign({}, S);
+let inst = null, plan = null, ev = null, planError = null, t = 0, playing = false, raf = 0, timer = 0;
+const inr = x => 'Rs ' + Math.round(x).toLocaleString('en-IN');
+const pct = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const hh = x => { const h = Math.floor(x), m = Math.round((x - h) * 60); return h + ':' + String(m === 60 ? 59 : m).padStart(2, '0'); };
+
+function params() {
+  const T = CC.DEF.T.slice(); T[0] *= S.gel; T[1] *= S.gel;
+  return CC.params({speedKmh: S.speed, pCong: S.jam, storeClose: S.dead, depotClose: Math.max(4.6, S.dead + 1.6), costKm: S.rate, T,
+    numStores: S.stores, numDepots: S.depots});
+}
+function atDefaults() {
+  const pr = DATA.presets[S.scen];
+  return pr && S.gel === 1 && Math.abs(S.jam - 0.2) < 1e-9 && S.speed === pr.speedKmh && S.dead === 3;
+}
+function buildInstance() {
+  const p = params();
+  if (S.scen === 'random') return CC.randomInstance(p, S.seed);
+  const pr = DATA.presets[S.scen];
+  const d = Object.assign({}, pr.data);
+  p.numDepots = d.D;
+  if (Math.abs(S.jam - 0.2) > 1e-9) d.traffic = CC.trafficMatrix(d.D + d.dem.length, S.jam, CC.rng(7));
+  return CC.build(d, p);
+}
+function runPlanner(key) {
+  if (key === 'opt') return DATA.presets[S.scen].optimum;
+  return CC.PLANNERS[key].run(inst);
+}
+function recompute() {
+  inst = buildInstance();
+  const optOk = atDefaults();
+  document.querySelector('#planner-seg [data-v=opt]').disabled = !optOk;
+  if (S.planner === 'opt' && !optOk) S.planner = 'aware';
+  syncSeg();
+  planError = null;
+  try { plan = runPlanner(S.planner); } catch (e) { planError = e.message; plan = []; }
+  ev = CC.evalPlan(inst, plan);
+  t = ev.makespan; stop();
+  drawMap(); drawRuler(); kpis(); compare(); sheet();
+}
+
+// ---------- map ----------
+function bounds() {
+  const xs = inst.locs.map(p => p[0]), ys = inst.locs.map(p => p[1]);
+  if (S.scen === 'mumbai') return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return [0, 1, 0, 1];
+}
+function drawMap() {
+  const box = $('map'), W = box.clientWidth, H = box.clientHeight;
+  if (!W || !H || !inst) return;
+  const [x0, x1, y0, y1] = bounds(), pad = 22, span = Math.max(x1 - x0, y1 - y0) || 1;
+  const sc = (Math.min(W, H) - 2 * pad) / span, ox = (W - (x1 - x0) * sc) / 2, oy = (H - (y1 - y0) * sc) / 2;
+  const X = p => ox + (p[0] - x0) * sc, Y = p => H - oy - (p[1] - y0) * sc;
+  let g = '';
+  if (S.scen !== 'mumbai') for (let k = 0; k <= 5; k++) {
+    const a = ox + k * sc / 5, b = H - oy - k * sc / 5;
+    g += `<line x1="${a}" y1="${oy}" x2="${a}" y2="${H - oy}" stroke="var(--grid)"/><line x1="${ox}" y1="${b}" x2="${W - ox}" y2="${b}" stroke="var(--grid)"/>`;
+  }
+  let routes = '';
+  ev.trips.forEach((e, k) => {
+    const pts = [e.depot].concat(e.stores.map(s => inst.D + s), [e.depot]).map(j => X(inst.locs[j]) + ',' + Y(inst.locs[j])).join(' ');
+    routes += `<polyline points="${pts}" fill="none" stroke="${DEPOT[e.depot % 5]}" stroke-width="2.4" stroke-linejoin="round" opacity=".85"><title>${esc('Trip ' + (k + 1) + ' from ' + inst.names[e.depot] + ': ' + e.stores.map(s => inst.names[inst.D + s]).join(' > '))}</title></polyline>`;
+  });
+  let stores = '';
+  for (let s = 0; s < inst.N; s++) {
+    const j = inst.D + s, end = ev.end[s], late = end > inst.p.T[0] + 1e-12;
+    stores += `<g class="st" data-s="${s}"><circle cx="${X(inst.locs[j])}" cy="${Y(inst.locs[j])}" r="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/>` +
+      (late ? `<circle cx="${X(inst.locs[j])}" cy="${Y(inst.locs[j])}" r="11" fill="none" stroke="var(--hot)" stroke-width="2.5"/>` : '') +
+      `<title>${esc(inst.names[j] + ': ' + inst.dem[s].join(' / ') + ' kg (frozen / dairy / fruit / veg), done at ' + hh(end) + ' h')}</title></g>`;
+  }
+  let depots = '';
+  for (let h = 0; h < inst.D; h++) {
+    const x = X(inst.locs[h]), y = Y(inst.locs[h]);
+    depots += `<rect x="${x - 9}" y="${y - 9}" width="18" height="18" rx="4" fill="${DEPOT[h % 5]}" stroke="var(--panel)" stroke-width="2"/><text x="${x + 13}" y="${y - 10}">${esc(inst.names[h])}</text>`;
+  }
+  let labels = '';
+  if (S.scen === 'mumbai') for (let s = 0; s < inst.N; s++) {
+    const j = inst.D + s; labels += `<text x="${X(inst.locs[j]) + 9}" y="${Y(inst.locs[j]) + 4}" style="font-size:11px">${esc(inst.names[j])}</text>`;
+  }
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}${routes}${stores}${S.scen === 'mumbai' && W > 520 ? labels : ''}${depots}<g id="vans"></g></svg>`;
+  box._xy = [X, Y];
+  drawVans();
+}
+function drawVans() {
+  const g = document.getElementById('vans'); if (!g || !ev) return;
+  const [X, Y] = $('map')._xy;
+  let v = '';
+  ev.trips.forEach(e => {
+    const p = CC.vanAt(inst, e, t);
+    if (p && t < e.back) v += `<rect x="${X(p) - 7}" y="${Y(p) - 5}" width="14" height="10" rx="3" fill="${DEPOT[e.depot % 5]}" stroke="var(--panel)" stroke-width="1.5"/>`;
+  });
+  g.innerHTML = v;
+  document.querySelectorAll('#map .st').forEach(el => {
+    const s = +el.dataset.s, done = ev.end[s] <= t + 1e-9;
+    el.firstChild.setAttribute('fill', done ? 'var(--ink)' : 'var(--panel)');
+  });
+  $('clock').textContent = hh(t) + ' h';
+  const nd = ev.end.filter(x => x <= t + 1e-9).length;
+  $('mapnote').textContent = `${nd} of ${inst.N} stores delivered by ${hh(t)} h. ` + (S.scen === 'mumbai' ?
+    'Hypothetical Mumbai network, approximate positions, straight-line legs.' : 'Grid of 50 x 50 km.') +
+    ' Squares are warehouses; filled circles are delivered stores; a red ring marks frozen goods that arrived after the safe time.';
+  drawRulerNeedle();
+}
+
+// ---------- time ruler ----------
+function drawRuler() {
+  const box = $('ruler'), W = box.clientWidth, H = box.clientHeight || 54; if (!W) return;
+  const tmax = inst.p.depotClose, X = v => 8 + v / tmax * (W - 16);
+  let s = `<line x1="8" y1="22" x2="${W - 8}" y2="22" stroke="var(--line)" stroke-width="6" stroke-linecap="round"/>`;
+  s += `<rect x="${X(0)}" y="19" width="${Math.max(0, X(ev.makespan) - X(0))}" height="6" rx="3" fill="var(--cold)" opacity=".35"/>`;
+  inst.p.T.forEach((T, c) => { s += `<line x1="${X(T)}" y1="12" x2="${X(T)}" y2="32" stroke="${CATC[c]}" stroke-width="2.5"><title>${CC.CATS[c]} safe until ${T.toFixed(2)} h</title></line>`; });
+  s += `<line x1="${X(inst.p.storeClose)}" y1="10" x2="${X(inst.p.storeClose)}" y2="34" stroke="var(--ink)" stroke-dasharray="3 3"/>`;
+  for (let k = 0; k <= Math.floor(tmax); k++) s += `<text x="${X(k)}" y="50" text-anchor="middle" style="font-size:11px;fill:var(--soft)">${k} h</text>`;
+  s += `<g id="needle"></g>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-label="Time ruler with safe times per category">${s}</svg>`;
+  box._X = X; drawRulerNeedle();
+}
+function drawRulerNeedle() {
+  const n = document.getElementById('needle'); if (!n) return;
+  const x = $('ruler')._X(Math.min(t, inst.p.depotClose));
+  n.innerHTML = `<circle cx="${x}" cy="22" r="8" fill="var(--hot)" stroke="var(--panel)" stroke-width="2"/>`;
+}
+$('ruler').addEventListener('pointerdown', e => {
+  const r = $('ruler').getBoundingClientRect(), f = (e.clientX - r.left - 8) / (r.width - 16);
+  stop(); t = Math.max(0, Math.min(1, f)) * inst.p.depotClose; drawVans();
+});
+function stop() { playing = false; cancelAnimationFrame(raf); $('play').innerHTML = '&#9654;'; $('play').setAttribute('aria-label', 'Play the day'); if (ev) drawVans(); }
+$('play').addEventListener('click', () => {
+  if (playing) { stop(); return; }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { t = ev.makespan; drawVans(); return; }
+  playing = true; $('play').innerHTML = '&#10074;&#10074;'; $('play').setAttribute('aria-label', 'Pause');
+  if (t >= ev.makespan - 1e-6) t = 0;
+  let last = performance.now();
+  const step = now => { t += (now - last) / 1000 * ev.makespan / 9; last = now;
+    if (t >= ev.makespan) { t = ev.makespan; drawVans(); stop(); return; }
+    drawVans(); raf = requestAnimationFrame(step); };
+  raf = requestAnimationFrame(step);
+});
+
+// ---------- figures, comparison, sheet ----------
+function kpis() {
+  $('kTotal').textContent = inr(ev.costInr);
+  $('kKm').textContent = Math.round(ev.km).toLocaleString('en-IN') + ' km';
+  $('kSpoil').textContent = inr(ev.spoilInr);
+  $('kTrips').textContent = ev.trips.length;
+  $('kKg').textContent = ev.kg.toFixed(1) + ' kg';
+  $('kLate').textContent = ev.late[0] + ' of ' + inst.N;
+  $('kYear').textContent = 'Rs ' + (ev.costInr * 365 / 1e5).toFixed(1) + ' lakh';
+  const lab = document.querySelector(`#planner-seg [data-v=${S.planner}]`).textContent;
+  $('kpiLabel').textContent = 'Total cost of this delivery wave, ' + lab.toLowerCase() + ' plan';
+  const st = $('status');
+  st.className = 'status' + (ev.ok ? '' : ' bad');
+  if (planError) { st.className = 'status bad'; st.textContent = 'No plan possible: ' + planError + ' Raise the speed or the store deadline.'; return; }
+  st.textContent = ev.ok ? `Checked: all ${inst.N} stores served once; van and box capacities, deadlines, return times and trip length all hold.` : 'Problem: ' + ev.problems.slice(0, 3).join('; ');
+}
+function compare() {
+  const keys = ['aware', 'distance', 'nn', 'one'].concat(atDefaults() ? ['opt'] : []);
+  const rows = [];
+  keys.forEach(k => { try { rows.push({k, e: CC.evalPlan(inst, runPlanner(k)), lab: k === 'opt' ? 'True optimum' : CC.PLANNERS[k].label}); } catch (e) { /* planner cannot serve this city */ } });
+  rows.sort((a, b) => a.e.costInr - b.e.costInr);
+  if (!rows.length) { $('cmp').innerHTML = ''; $('cmpNote').textContent = 'No planner can serve every store with these settings.'; return; }
+  const max = Math.max(...rows.map(r => r.e.costInr)), best = rows[0].e.costInr;
+  $('cmp').innerHTML = rows.map(r => `<div class="bar"><div class="lab">${r.k === S.planner ? '<b>' + esc(r.lab) + '</b>' : esc(r.lab)}</div>
+    <div class="track"><i style="width:${r.e.transportInr / max * 100}%;background:var(--soft)"></i><i style="width:${r.e.spoilInr / max * 100}%;background:var(--hot)"></i></div>
+    <div class="val">${inr(r.e.costInr)}${r.e.costInr > best + 0.5 ? ' (+' + ((r.e.costInr / best - 1) * 100).toFixed(0) + '%)' : ''}</div></div>`).join('');
+  const ra = rows.find(r => r.k === 'aware'), rd = rows.find(r => r.k === 'distance');
+  if (!ra || !rd) { $('cmpNote').textContent = ''; return; }
+  const a = ra.e, d = rd.e, diff = d.costInr - a.costInr;
+  $('cmpNote').textContent = diff > 1 ? `Planning for distance alone costs ${inr(diff)} more per wave here (${(diff * 365 / 1e5).toFixed(1)} lakh a year) and loses ${d.kg.toFixed(1)} kg of goods.`
+    : 'On this city the distance-only plan happens to cause no extra spoilage; raise traffic or shorten the gel-pack hold time to see the gap open.';
+}
+function sheet() {
+  let h = '<thead><tr><th>Trip</th><th>From</th><th>Stops in order</th><th>km</th><th>Last drop</th><th>Back</th><th>Load kg (frozen / dairy / fruit / veg)</th><th>Spoilage</th></tr></thead><tbody>';
+  ev.trips.forEach((e, k) => {
+    h += `<tr><td data-l="Trip" class="n">${k + 1}</td><td data-l="From"><span><span class="dot" style="background:${DEPOT[e.depot % 5]}"></span>${esc(inst.names[e.depot])}</span></td>
+      <td data-l="Stops">${esc(e.stores.map(s => inst.names[inst.D + s]).join(' > '))}</td><td data-l="km" class="n">${(e.dist * inst.p.kmPerUnit).toFixed(1)}</td>
+      <td data-l="Last drop" class="n">${hh(Math.max(...e.ends))} h</td><td data-l="Back" class="n">${hh(e.back)} h</td>` +
+      `<td data-l="Load kg" class="n">${e.load.join(' / ')}</td><td data-l="Spoilage" class="n">${inr(e.pen * inst.p.kmPerUnit * inst.p.costKm)}</td></tr>`;
+  });
+  $('sheet').innerHTML = h + '</tbody>';
+}
+
+// ---------- findings ----------
+function findings() {
+  const F = DATA.findings; if (!F) return;
+  const R = F.report, opt = R[0].mean_cost, pv = R[1], ft = R[2];
+  const P = Object.fromEntries(F.planners.map(r => [r.method, r]));
+  const dOnly = P['Optimal, distance only'], aw = P['Optimal (spoilage-aware)'];
+  const save = dOnly.cost_inr - aw.cost_inr;
+  $('fTitle').textContent = `The fine-tuned model sits ${ft.above_optimum_pct.toFixed(1)}% above the true optimum; ignoring spoilage costs Rs ${(save * 365 / 1e5).toFixed(1)} lakh a year`;
+  $('fLead').textContent = `The simulation found the exact best plan for all ${F.n.toLocaleString('en-IN')} test cities of the report. It confirms the report's PyVRP benchmark was almost optimal, so the model's gap is real and small.`;
+  const figs = [
+    [opt.toFixed(2), 'true optimum, mean cost (x Rs 1,000)'],
+    [pct(pv.above_optimum_pct), 'PyVRP reference above optimum'],
+    [pct(ft.above_optimum_pct), 'fine-tuned RouteFinder above optimum'],
+    [inr(save), 'saved per wave by planning for spoilage'],
+    [dOnly.kg_lost.toFixed(0) + ' kg', 'goods lost per wave by distance-only plans']];
+  $('fFigs').innerHTML = figs.map(f => `<div><span class="fig-num">${esc(f[0])}</span><span class="soft small">${esc(f[1])}</span></div>`).join('');
+  const max = Math.max(...R.map(r => r.mean_cost));
+  $('fBars').innerHTML = R.map((r, i) => `<div class="bar"><div class="lab">${esc(r.method.replace(' (report)', '').replace(' (this simulation)', ''))}</div>
+    <div class="track"><i style="width:${r.mean_cost / max * 100}%;background:${i === 0 ? '#56b4f0' : i === 2 ? '#ff4b3e' : '#5d7f8c'}"></i></div>
+    <div class="val">${r.mean_cost.toFixed(2)}${i ? ' (' + pct(r.above_optimum_pct) + ')' : ''}</div></div>`).join('');
+  const fast = F.fastGap;
+  const items = [
+    `It reproduces the report: test city #351 gives 10.93 with 23 trips, and the distance-only (15.11) and one-store (21.79) results match exactly.`,
+    `Because the smallest order is 178 kg and a van holds 645 kg, no trip can serve 4 stores; listing every 1- to 3-store trip makes the exact optimum a 0.1-second calculation.`,
+    `The optimum makes ${aw.three_stop.toFixed(1)} three-store trips per city against 2.15 for the fine-tuned model: better consolidation is the clearest way to improve the model.`,
+    `The fast planner used on this website is ${fast.mean.toFixed(1)}% above the optimum on average (90% of cities within ${fast.p90.toFixed(1)}%).`,
+    `Distance-only planning saves just ${((1 - dOnly.distance / aw.distance) * 100).toFixed(1)}% of distance but makes frozen goods late at ${dOnly.late_frozen_pct.toFixed(1)}% of stores.`];
+  $('fList').innerHTML = items.map(s => `<li>${esc(s)}</li>`).join('');
+}
+
+// ---------- what-if small multiples ----------
+const STUDIES = [
+  ['gel_pack', 'Gel-pack hold time', v => 'x' + v, 'Weaker packs (x0.6) raise the optimum 16%; a distance-only plan more than doubles.'],
+  ['traffic', 'Share of jammed road links', v => Math.round(v * 100) + '%', 'From 0% to 50% jams the optimum rises 1.4%; distance-only plans rise 46%.'],
+  ['depots', 'Number of warehouses', v => String(v), 'A third warehouse saves 18% over two; a fourth saves another 14%.'],
+  ['frozen_box', 'Frozen space per van (kg)', v => String(v), 'Extra frozen space helps only up to 85 kg (2%); then the 645 kg limit binds.']];
+function multiples() {
+  const F = DATA.findings; if (!F) return;
+  $('multi').innerHTML = STUDIES.map(([k, title, , note]) => `<div class="card"><h3>${esc(title)}</h3><p class="soft small" style="margin:4px 0 0">${esc(note)}</p><div class="fig" id="m_${k}"></div></div>`).join('');
+  STUDIES.forEach(([k, , fmt]) => {
+    const box = $('m_' + k);
+    const draw = () => {
+      const W = box.clientWidth, H = box.clientHeight; if (!W) return;
+      const rows = F.whatif.filter(r => r.study === k), lv = [...new Set(rows.map(r => r.level))].sort((a, b) => a - b);
+      const a = lv.map(l => rows.find(r => r.level === l && r.planner.startsWith('Spoilage')).total);
+      const d = lv.map(l => rows.find(r => r.level === l && r.planner.startsWith('Distance')).total);
+      const m = {l: 40, r: 64, t: 14, b: 28}, ymax = Math.max(...d, ...a) * 1.08;
+      const X = i => m.l + i / (lv.length - 1) * (W - m.l - m.r), Y = v => H - m.b - v / ymax * (H - m.t - m.b);
+      let s = '';
+      [0, 0.5, 1].forEach(f => { const v = ymax * f; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(0)}</text>`; });
+      lv.forEach((l, i) => { if (W > 420 || i % 2 === 0) s += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(fmt(l))}</text>`; });
+      s += `<polyline points="${d.map((v, i) => X(i) + ',' + Y(v)).join(' ')}" fill="none" stroke="var(--soft)" stroke-width="2" stroke-dasharray="5 4"/>`;
+      s += `<polyline points="${a.map((v, i) => X(i) + ',' + Y(v)).join(' ')}" fill="none" stroke="var(--cold)" stroke-width="3"/>`;
+      a.forEach((v, i) => { s += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="var(--cold)"><title>${esc(fmt(lv[i]))}: optimum ${v.toFixed(2)}, distance-only ${d[i].toFixed(2)}</title></circle>`; });
+      s += `<text x="${W - m.r + 6}" y="${Y(a.at(-1)) + 4}" style="fill:var(--cold)">optimum</text><text x="${W - m.r + 6}" y="${Y(d.at(-1)) + (Math.abs(Y(d.at(-1)) - Y(a.at(-1))) < 14 ? -10 : 4)}">dist. only</text>`;
+      box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(k)} what-if chart">${s}</svg>`;
+    };
+    const ro = new ResizeObserver(draw); ro.observe(box);
+  });
+}
+
+// ---------- spoilage curve ----------
+function curve() {
+  const box = $('curve'), W = box.clientWidth, H = box.clientHeight; if (!W) return;
+  const p = CC.params(), tc = +$('tCurve').value, wide = W > 460, m = {l: 40, r: wide ? 104 : 14, t: 14, b: 32};
+  const X = v => m.l + v / 4 * (W - m.l - m.r), Y = v => H - m.b - v / 100 * (H - m.t - m.b);
+  let s = '';
+  [0, 25, 50, 75, 100].forEach(v => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}%</text>`; });
+  for (let k = 0; k <= 4; k++) s += `<text x="${X(k)}" y="${H - 10}" text-anchor="middle">${k} h</text>`;
+  const tags = CC.CATS.map((c, i) => {
+    const pts = []; for (let k = 0; k <= 80; k++) { const v = k / 20; pts.push(X(v) + ',' + Y(CC.lost(p, i, v) * 100)); }
+    s += `<polyline points="${pts.join(' ')}" fill="none" stroke="${CATC[i]}" stroke-width="2.6"/>`;
+    return {c, i, y: Y(CC.lost(p, i, 4) * 100) + 4};
+  }).sort((a, b) => a.y - b.y);
+  for (let k = 1; k < tags.length; k++) tags[k].y = Math.max(tags[k].y, tags[k - 1].y + 15);   // keep labels apart
+  if (wide) tags.forEach(g => { s += `<text x="${X(4) + 8}" y="${g.y}" style="fill:${CATC[g.i]};font-weight:600">${esc(g.c)}</text>`; });
+  s += `<line x1="${X(tc)}" x2="${X(tc)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--hot)" stroke-width="2"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
+  const avg = CC.build({D: 1, locs: [[0, 0], [0, 0]], dem: [CC.DEF.mean.slice()], svc: [0, 0], traffic: [1, 1, 1, 1], L: 9, names: ['A', 'B']}, p);
+  const pen = CC.storePenalty(avg, 0, tc);
+  $('oCurve').textContent = tc.toFixed(2) + ' h';
+  $('curveRead').innerHTML = `Lost: ${CC.CATS.map((c, i) => `<b style="color:${CATC[i]}">${esc(c)} ${(CC.lost(p, i, tc) * 100).toFixed(0)}%</b>`).join(', ')}. Penalty ${pen.pen.toFixed(2)} units = ${(pen.pen * 50).toFixed(0)} km of driving = ${inr(pen.pen * 1000)}.`;
+}
+
+// ---------- controls ----------
+const fmt = {nStores: v => v, nDepots: v => v, gel: v => 'x' + (+v).toFixed(1), jam: v => Math.round(v * 100) + '%', speed: v => v + ' km/h', dead: v => (+v).toFixed(1) + ' h', rate: v => 'Rs ' + v + '/km', seed: v => v};
+const map = {nStores: 'stores', nDepots: 'depots', gel: 'gel', jam: 'jam', speed: 'speed', dead: 'dead', rate: 'rate', seed: 'seed'};
+const outId = {nStores: 'oStores', nDepots: 'oDepots', gel: 'oGel', jam: 'oJam', speed: 'oSpeed', dead: 'oDead', rate: 'oRate', seed: 'oSeed'};
+function syncControls() {
+  Object.keys(map).forEach(id => { $(id).value = S[map[id]]; $(outId[id]).textContent = fmt[id](S[map[id]]); });
+  $('randomOnly').style.display = S.scen === 'random' ? '' : 'none';
+  $('newCity').style.display = S.scen === 'random' ? '' : 'none';
+  syncSeg();
+}
+function syncSeg() {
+  document.querySelectorAll('#scen button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.scen));
+  document.querySelectorAll('#planner-seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.planner));
+}
+const later = () => { clearTimeout(timer); timer = setTimeout(recompute, 120); };
+Object.keys(map).forEach(id => $(id).addEventListener('input', e => {
+  S[map[id]] = id === 'gel' || id === 'jam' || id === 'dead' ? +(+e.target.value).toFixed(2) : +e.target.value;
+  syncControls(); later();
+}));
+document.querySelectorAll('#scen button').forEach(b => b.addEventListener('click', () => {
+  S.scen = b.dataset.v; if (S.scen !== 'random') S.speed = DATA.presets[S.scen].speedKmh; else S.speed = 35;
+  syncControls(); recompute();
+}));
+document.querySelectorAll('#planner-seg button').forEach(b => b.addEventListener('click', () => { if (b.disabled) return; S.planner = b.dataset.v; syncSeg(); recompute(); }));
+$('newCity').addEventListener('click', () => { S.seed = 1 + Math.floor(Math.random() * 999); syncControls(); recompute(); });
+$('reset').addEventListener('click', () => { const sc = S.scen; Object.assign(S, DEFAULTS, {scen: sc, speed: sc === 'random' ? 35 : DATA.presets[sc].speedKmh}); syncControls(); recompute(); });
+$('tCurve').addEventListener('input', curve);
+
+const roMap = new ResizeObserver(() => { if (ev) { drawMap(); drawRuler(); } }); roMap.observe($('map'));
+const roCurve = new ResizeObserver(curve); roCurve.observe($('curve'));
+syncControls(); recompute(); findings(); multiples();
+}
+</script>
+</body>
+</html>

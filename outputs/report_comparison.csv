@@ -1,0 +1,8 @@
+method,mean_cost,above_optimum_pct
+True optimum (this simulation),12.69,0.0
+PyVRP reference (report),12.7,0.081
+Fine-tuned RouteFinder (report),13.43,5.833
+PyVRP distance only (report),15.11,19.072
+One store per trip (report),21.79,71.713
+Nearest neighbour (report),27.14,113.873
+"Pretrained, before fine-tuning (report)",39.33,209.935
